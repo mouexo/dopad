@@ -655,6 +655,44 @@ const BUILD = {
 const relayout = () => hooks.forEach((f) => f());
 function clearStage() { stage.innerHTML = ""; zones.length = 0; hooks.length = 0; }
 
+/* قياسات شاشة الجهاز الفعلية (الاتجاه، الحواف الآمنة، وحدة u) تُرسل إلى
+   خادم DOpad كي تعرض لوحة التحكم معاينة مطابقة تمامًا للجوال المتصل. */
+let safeProbe = null;
+function safeInsetsPx() {
+  if (!safeProbe) {
+    safeProbe = document.createElement("div");
+    safeProbe.style.cssText =
+      "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+      "padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)";
+    document.body.appendChild(safeProbe);
+  }
+  const cs = getComputedStyle(safeProbe);
+  return [parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingRight) || 0];
+}
+let viewportSendTimer = 0;
+function sendViewport(immediate = false) {
+  if (!playing || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const sendNow = () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const vv = window.visualViewport;
+    const w = Math.round(vv ? vv.width : innerWidth);
+    const h = Math.round(vv ? vv.height : innerHeight);
+    const [sl, sr] = safeInsetsPx();
+    const u = uPx() || Math.min(h / 100, w * 0.0055);
+    try {
+      ws.send(JSON.stringify({ type: "viewport", w, h, u, sl, sr }));
+    } catch (_) { /* يتجاهل فشل الإرسال المؤقت */ }
+  };
+  if (immediate) {
+    clearTimeout(viewportSendTimer);
+    viewportSendTimer = 0;
+    sendNow();
+    return;
+  }
+  if (viewportSendTimer) return;
+  viewportSendTimer = setTimeout(() => { viewportSendTimer = 0; sendNow(); }, 120);
+}
+
 /* ارتفاع/عرض «الشاشة المرئية» فعلًا. على iPhone يبقى شريط أدوات Safari
    ظاهرًا، و100vh أكبر من المساحة المتاحة؛ لذلك نقيس visualViewport ونضبط
    به حجم #stage ووحدة القياس --u. يتغيّر القياس عند تدوير الجهاز أو
@@ -669,7 +707,10 @@ function fitViewport() {
   r.setProperty("--vvt", Math.round(vv ? vv.offsetTop : 0) + "px");
   r.setProperty("--vvl", Math.round(vv ? vv.offsetLeft : 0) + "px");
   r.setProperty("--sh", (h / 100) + "px");
-  if (playing) relayout();
+  if (playing) {
+    relayout();
+    sendViewport();
+  }
 }
 addEventListener("resize", fitViewport);
 addEventListener("orientationchange", () => setTimeout(fitViewport, 150));
@@ -793,7 +834,7 @@ function connect() {
   mine.binaryType = "arraybuffer";
   ws = mine;
   let openedAt = 0, serverError = "";
-  mine.onopen = () => { if (ws === mine) { openedAt = Date.now(); setStatus(`P${slot} • متصل`); dirty = true; } };
+  mine.onopen = () => { if (ws === mine) { openedAt = Date.now(); setStatus(`P${slot} • متصل`); dirty = true; sendViewport(true); } };
   mine.onmessage = (e) => {
     if (ws !== mine || typeof e.data !== "string") return;
     if (e.data === "replaced") {

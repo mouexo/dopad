@@ -113,7 +113,31 @@ file, so new controls stay consistent with the server UI.
 - **Save** writes `layouts/<id>.json`.
 - **Export JSON** downloads `<id>.json` from the browser.
 - **Import JSON** loads a `.json` file into the editor; save it to keep it.
+- **Preview sits above code** at full editor width, with a horizontal draggable
+  divider to resize them (double-click it to reset). You can edit the layout's
+  actual code directly; valid changes are applied to the preview live, syntax
+  errors report the line and column, and **Format** rewrites the code in the
+  same style as the `layouts/` files. JSON syntax highlighting colors keys,
+  strings, numbers, and literals to make the code easier to read and edit.
+- **Library, properties, and settings** share one side dock with three tabs,
+  leaving more room for the preview and code. Selecting an element on the
+  preview switches to the properties tab automatically, and the settings tab
+  holds layout/file/action controls plus preview settings.
+- **Undo** and **Redo** (or `Ctrl+Z` and `Ctrl+Shift+Z`) revert accidental
+  edits, including dragging, property changes, and code edits.
 - Layout IDs may contain English letters, digits, `.`, `_`, and `-`.
+- Save and export write each element on one line with a fixed property order,
+  and `pad` parts on separate lines, matching the style of the existing
+  `layouts/` files.
+- The preview screen ratio can be set from the presets (16:9, 18:9, 19.5:9,
+  20:9, 21:9) or a custom ratio so spacing and sizes match the phone.
+- When the server is running and a layout is opened on the phone, the phone
+  sends its real viewport size and safe-area insets to the panel; these are
+  applied automatically to the preview under **Connected phone (auto)** and
+  shown beneath the ratio selector.
+- Without a connected phone, you can pick a manual or custom ratio and enter
+  the left/right safe-area insets in `u` (on an iPhone in landscape this varies
+  by model, roughly 11–15).
 
 The saved file is the same format the server expects:
 

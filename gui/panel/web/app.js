@@ -59,14 +59,42 @@ const el = {
   newLayout: $("#new-layout"),
   layoutId: $("#layout-id"),
   layoutName: $("#layout-name"),
+  stageAspect: $("#stage-aspect"),
+  stageAspectW: $("#stage-aspect-w"),
+  stageAspectH: $("#stage-aspect-h"),
+  stageAspectWWrap: $("#stage-aspect-w-wrap"),
+  stageAspectHWrap: $("#stage-aspect-h-wrap"),
+  stageSafeLeft: $("#stage-safe-left"),
+  stageSafeRight: $("#stage-safe-right"),
+  stagePhoneNote: $("#stage-phone-note"),
   saveLayout: $("#save-layout"),
   importBtn: $("#import"),
   exportBtn: $("#export"),
   copyJson: $("#copy-json"),
+  undo: $("#undo"),
+  redo: $("#redo"),
   dirty: $("#dirty"),
   importFile: $("#import-file"),
 
+  codeWrap: $("#code-wrap"),
+  codeInput: $("#code-input"),
+  codeHighlight: $("#code-highlight"),
+  codeHighlightCode: $("#code-highlight-code"),
+  codeStatus: $("#code-status"),
+  codeApply: $("#code-apply"),
+  codeFormat: $("#code-format"),
+
+  editorMain: $("#editor-main"),
+  paneSplit: $("#pane-split"),
+  sideLibraryTab: $("#side-library-tab"),
+  sidePropsTab: $("#side-props-tab"),
+  sideToolbarTab: $("#side-toolbar-tab"),
+  sideLibrary: $("#side-library"),
+  sideProps: $("#side-props"),
+  sideToolbar: $("#side-toolbar"),
+
   stageWrap: $("#stage-wrap"),
+  stageArea: $("#stage-area"),
   stage: $("#stage"),
   stageElements: $("#stage-elements"),
   selection: $("#selection"),
@@ -110,10 +138,31 @@ let selected = -1;
 let selectedPart = -1;
 let dirty = false;
 let editorReady = false;
+let undoStack = [];
+let redoStack = [];
+const HISTORY_LIMIT = 100;
+let codePendingBefore = null;
+let codeInvalid = false;
+
+let sidePanel = "library";
+let splitDrag = null;
+const SIDE_PANEL_KEY = "dopad.panel.sidePanel";
+const SPLIT_KEY = "dopad.panel.editorVsplit";
+const DEFAULT_SPLIT = 55;
 
 let stageW = 1000;
-let stageH = 562.5;
-let stageU = 5.5;
+let stageH = 450;
+let stageU = 4.5;
+let stageRatio = { w: 20, h: 9 };
+let stageMode = "phone"; // phone | manual
+let stageManualMode = "preset"; // preset | custom
+let stageManualPreset = "20:9";
+let stageManualCustom = { w: 20, h: 9 };
+let stageManualSafeLeftU = 0;
+let stageManualSafeRightU = 0;
+let stageSafeLeftU = 0;
+let stageSafeRightU = 0;
+let stagePhone = null;
 let drag = null;
 let resize = null;
 
@@ -607,7 +656,227 @@ function updateDirty() {
 }
 
 function jsonText() {
-  return JSON.stringify(doc, null, 2) + "\n";
+  return serializeDoc(doc) + "\n";
+}
+
+function snapshotState() {
+  return { doc: deepCopy(doc), layoutId };
+}
+
+function sameSnapshot(a, b) {
+  return a.layoutId === b.layoutId && serializeDoc(a.doc) === serializeDoc(b.doc);
+}
+
+function updateHistoryButtons() {
+  if (el.undo) el.undo.disabled = undoStack.length === 0;
+  if (el.redo) el.redo.disabled = redoStack.length === 0;
+}
+
+function recordHistory(snapshot) {
+  if (!snapshot) return false;
+  undoStack.push(snapshot);
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  redoStack = [];
+  updateHistoryButtons();
+  return true;
+}
+
+function pushHistorySnapshot(snapshot) {
+  if (!snapshot) return false;
+  if (sameSnapshot(snapshot, snapshotState())) return false;
+  return recordHistory(snapshot);
+}
+
+function pushHistory() {
+  return recordHistory(snapshotState());
+}
+
+function clearHistory() {
+  undoStack = [];
+  redoStack = [];
+  codePendingBefore = null;
+  updateHistoryButtons();
+}
+
+function restoreSnapshot(snapshot) {
+  doc = deepCopy(snapshot.doc);
+  layoutId = snapshot.layoutId || layoutId;
+  el.layoutId.value = layoutId;
+  if (typeof doc.name !== "string") doc.name = layoutId || "تخطيطي";
+  el.layoutName.value = doc.name;
+  selected = -1;
+  selectedPart = -1;
+  dirty = true;
+  codePendingBefore = null;
+  codeInvalid = false;
+  updateDirty();
+  renderAll();
+  syncCodeEditor(true);
+  if (layouts.some((item) => item.id === layoutId)) el.layoutSelect.value = layoutId;
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  const previous = undoStack.pop();
+  redoStack.push(snapshotState());
+  restoreSnapshot(previous);
+  setCodeStatus("", "");
+  updateHistoryButtons();
+  toast("تم التراجع");
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  const next = redoStack.pop();
+  undoStack.push(snapshotState());
+  restoreSnapshot(next);
+  setCodeStatus("", "");
+  updateHistoryButtons();
+  toast("تمت الإعادة");
+}
+
+function setCodeStatus(text, kind = "") {
+  if (!el.codeStatus) return;
+  el.codeStatus.textContent = text;
+  el.codeStatus.classList.toggle("err", kind === "err");
+  el.codeStatus.classList.toggle("ok", kind === "ok");
+}
+
+function formatCodeError(error, text) {
+  const message = error && error.message ? error.message : String(error);
+  const match = message.match(/position\s+(\d+)/i);
+  if (!match) return message;
+  const pos = Math.max(0, Math.min(Number(match[1]), text.length));
+  const before = text.slice(0, pos);
+  const line = before.split("\n").length;
+  const col = pos - before.lastIndexOf("\n");
+  return "خطأ في السطر " + line + "، العمود " + col + " — " + message;
+}
+
+function escapeCodeHtml(text) {
+  return text.replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[char]));
+}
+
+function highlightJson(text) {
+  const source = String(text == null ? "" : text);
+  const pattern = /("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}\[\],:])/g;
+  let out = "";
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(source))) {
+    out += escapeCodeHtml(source.slice(last, match.index));
+    if (match[1] !== undefined) {
+      const isKey = /^\s*:/.test(source.slice(pattern.lastIndex));
+      out += '<span class="' + (isKey ? "tok-key" : "tok-str") + '">' + escapeCodeHtml(match[1]) + "</span>";
+    } else if (match[2] !== undefined) {
+      out += '<span class="tok-num">' + escapeCodeHtml(match[2]) + "</span>";
+    } else if (match[3] !== undefined) {
+      out += '<span class="tok-lit">' + escapeCodeHtml(match[3]) + "</span>";
+    } else {
+      out += '<span class="tok-punc">' + escapeCodeHtml(match[4]) + "</span>";
+    }
+    last = pattern.lastIndex;
+  }
+  out += escapeCodeHtml(source.slice(last));
+  return out || " ";
+}
+
+function syncCodeScroll() {
+  if (!el.codeInput || !el.codeHighlight) return;
+  el.codeHighlight.scrollTop = el.codeInput.scrollTop;
+  el.codeHighlight.scrollLeft = el.codeInput.scrollLeft;
+}
+
+function syncCodeHighlight() {
+  if (!el.codeInput || !el.codeHighlightCode) return;
+  el.codeHighlightCode.innerHTML = highlightJson(el.codeInput.value);
+  syncCodeScroll();
+}
+
+function syncCodeEditor(force = false) {
+  if (!el.codeInput) return;
+  if (!force && document.activeElement === el.codeInput) return;
+  const text = jsonText();
+  if (el.codeInput.value !== text) el.codeInput.value = text;
+  syncCodeHighlight();
+}
+
+function commitCodeEdit(normalize = true) {
+  const before = codePendingBefore;
+  codePendingBefore = null;
+  if (
+    before !== null &&
+    undoStack.length &&
+    sameSnapshot(undoStack[undoStack.length - 1], before) &&
+    sameSnapshot(before, snapshotState())
+  ) {
+    // عاد النص إلى حالته الأصلية قبل مغادرة الحقل؛ لا داعي لخطوة تراجع فارغة.
+    undoStack.pop();
+    updateHistoryButtons();
+  }
+  if (normalize && !codeInvalid) {
+    const text = jsonText();
+    if (el.codeInput.value !== text) el.codeInput.value = text;
+    syncCodeHighlight();
+  }
+}
+
+function applyCodeDoc(data) {
+  validateDoc(data);
+  if (typeof data.name !== "string" || !data.name.trim()) data.name = layoutId || "تخطيطي";
+  doc = data;
+  el.layoutName.value = doc.name;
+  selected = -1;
+  selectedPart = -1;
+  dirty = true;
+  updateDirty();
+  renderAll();
+}
+
+function onCodeInput() {
+  syncCodeHighlight();
+  const text = el.codeInput.value;
+  let data;
+  try {
+    data = JSON.parse(text);
+    validateDoc(data);
+  } catch (error) {
+    codeInvalid = true;
+    setCodeStatus(formatCodeError(error, text), "err");
+    return;
+  }
+  codeInvalid = false;
+  if (codePendingBefore === null) {
+    codePendingBefore = snapshotState();
+    recordHistory(codePendingBefore);
+  }
+  applyCodeDoc(data);
+  setCodeStatus("✓ صياغة صالحة — التغييرات مطبقة على المعاينة", "ok");
+}
+
+function applyCodeFromEditor(format = false) {
+  const text = el.codeInput.value;
+  let data;
+  try {
+    data = JSON.parse(text);
+    validateDoc(data);
+  } catch (error) {
+    codeInvalid = true;
+    setCodeStatus(formatCodeError(error, text), "err");
+    toast("الكود غير صالح: " + (error && error.message ? error.message : error), true);
+    return;
+  }
+  codeInvalid = false;
+  applyCodeDoc(data);
+  commitCodeEdit(true);
+  setCodeStatus("✓ تم التطبيق", "ok");
+  if (format) {
+    el.codeInput.value = jsonText();
+    syncCodeHighlight();
+    toast("تم تنسيق الكود");
+  } else {
+    toast("تم تطبيق الكود");
+  }
 }
 
 function defaultW(element) {
@@ -626,6 +895,7 @@ function defaultH(element) {
 
 function addElement(type) {
   if (!catalog || !catalog.defaults[type]) return;
+  pushHistory();
   const element = deepCopy(catalog.defaults[type]);
   doc.elements.push(element);
   selected = doc.elements.length - 1;
@@ -636,6 +906,7 @@ function addElement(type) {
 
 function addButton(key) {
   if (!catalog) return;
+  pushHistory();
   const element = deepCopy(catalog.defaults.button || { type: "button" });
   element.type = "button";
   element.key = key;
@@ -654,6 +925,7 @@ function addButton(key) {
 
 function addTrigger(key) {
   if (!catalog) return;
+  pushHistory();
   const element = deepCopy(catalog.defaults.trigger || { type: "trigger" });
   element.type = "trigger";
   element.key = key;
@@ -674,6 +946,7 @@ function select(index) {
   if (selected >= 0 && doc.elements[selected].type === "pad" && Array.isArray(doc.elements[selected].parts) && doc.elements[selected].parts.length) {
     selectedPart = 0;
   }
+  if (selected >= 0) setSidePanel("props");
   renderStage();
   renderInspector();
   renderLayers();
@@ -682,6 +955,7 @@ function select(index) {
 
 function deleteSelected() {
   if (selected < 0) return;
+  pushHistory();
   doc.elements.splice(selected, 1);
   selected = -1;
   selectedPart = -1;
@@ -691,6 +965,7 @@ function deleteSelected() {
 
 function duplicateSelected() {
   if (selected < 0) return;
+  pushHistory();
   const copy = deepCopy(doc.elements[selected]);
   copy.x = (Number(copy.x) || 0) + 2;
   copy.y = (Number(copy.y) || 0) + 2;
@@ -704,6 +979,7 @@ function moveLayer(direction) {
   if (selected < 0) return;
   const target = selected + direction;
   if (target < 0 || target >= doc.elements.length) return;
+  pushHistory();
   const [item] = doc.elements.splice(selected, 1);
   doc.elements.splice(target, 0, item);
   selected = target;
@@ -716,11 +992,19 @@ el.dup.addEventListener("click", duplicateSelected);
 el.raise.addEventListener("click", () => moveLayer(1));
 el.lower.addEventListener("click", () => moveLayer(-1));
 
-function setProp(object, key, value) {
-  if (value === undefined || value === null || value === "") delete object[key];
-  else object[key] = value;
+function applyProp(object, key, value) {
+  const next = value === undefined || value === null || value === "" ? undefined : value;
+  const prev = object[key];
+  if (JSON.stringify(prev) === JSON.stringify(next)) return;
+  pushHistory();
+  if (next === undefined) delete object[key];
+  else object[key] = next;
   markDirty();
   renderAll();
+}
+
+function setProp(object, key, value) {
+  applyProp(object, key, value);
 }
 
 /* --------------------------------------------------------------- inspector */
@@ -732,6 +1016,73 @@ const propOrder = [
   "metric", "spread", "inner", "grow", "fill", "edge",
   "dir", "from", "angle", "arc", "poly", "stroke", "sweep", "at", "fs", "arrow",
 ];
+const partKeyOrder = [
+  "type", "key", "label", "icon", "color", "angle", "arc", "poly", "stroke",
+  "sweep", "dir", "from", "spread", "arrow", "at", "fs", "latch", "size",
+];
+
+/* يصدّر التخطيط بتنسيق مطابق لملفات layouts الحالية: كل عنصر في سطر واحد،
+   والخصائص بترتيب منطقي ثابت، وأجزاء pad فقط هي التي تُكتب في أسطر متعددة. */
+function orderedKeys(object, preferred) {
+  const keys = preferred.filter((key) => Object.prototype.hasOwnProperty.call(object, key));
+  for (const key of Object.keys(object)) {
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+function inlineJson(value) {
+  if (value === undefined) return "null";
+  if (Array.isArray(value)) return "[" + value.map(inlineJson).join(", ") + "]";
+  if (value && typeof value === "object") {
+    return "{ " + orderedKeys(value, [])
+      .filter((key) => value[key] !== undefined)
+      .map((key) => JSON.stringify(key) + ": " + inlineJson(value[key]))
+      .join(", ") + " }";
+  }
+  return JSON.stringify(value);
+}
+
+function inlineObject(object, preferred) {
+  return "{ " + orderedKeys(object, preferred)
+    .filter((key) => object[key] !== undefined)
+    .map((key) => JSON.stringify(key) + ": " + inlineJson(object[key]))
+    .join(", ") + " }";
+}
+
+function elementText(element) {
+  const keys = orderedKeys(element, propOrder)
+    .filter((key) => key !== "parts" && element[key] !== undefined);
+  let text = "{ " + keys
+    .map((key) => JSON.stringify(key) + ": " + inlineJson(element[key]))
+    .join(", ");
+  if (Array.isArray(element.parts) && element.parts.length) {
+    const parts = element.parts.map((part) => "        " + inlineObject(part, partKeyOrder));
+    text += ",\n      \"parts\": [\n" + parts.join(",\n") + "\n      ]";
+  } else if (element.parts !== undefined) {
+    text += ", \"parts\": " + inlineJson(element.parts);
+  }
+  return text + " }";
+}
+
+function serializeDoc(object) {
+  const keys = orderedKeys(object, ["name", "elements"])
+    .filter((key) => object[key] !== undefined);
+  const lines = [];
+  for (const key of keys) {
+    if (key === "elements" && Array.isArray(object.elements)) {
+      if (!object.elements.length) {
+        lines.push("  \"elements\": []");
+      } else {
+        const elements = object.elements.map((element) => "    " + elementText(element));
+        lines.push("  \"elements\": [\n" + elements.join(",\n") + "\n  ]");
+      }
+    } else {
+      lines.push("  " + JSON.stringify(key) + ": " + inlineJson(object[key]));
+    }
+  }
+  return "{\n" + lines.join(",\n") + "\n}";
+}
 
 function propsFor(object, isPart) {
   let list;
@@ -987,10 +1338,7 @@ function renderPartFields() {
     const meta = metaFor(key);
     el.partFields.appendChild(
       makeField(part, key, meta, (value) => {
-        if (value === undefined || value === null || value === "") delete part[key];
-        else part[key] = value;
-        markDirty();
-        renderAll();
+        applyProp(part, key, value);
       })
     );
   }
@@ -999,6 +1347,7 @@ function renderPartFields() {
 el.addPartButton.addEventListener("click", () => {
   const element = doc.elements[selected];
   if (!element || element.type !== "pad" || !catalog) return;
+  pushHistory();
   if (!Array.isArray(element.parts)) element.parts = [];
   element.parts.push(deepCopy(catalog.part_defaults.button));
   selectedPart = element.parts.length - 1;
@@ -1009,6 +1358,7 @@ el.addPartButton.addEventListener("click", () => {
 el.addPartTrigger.addEventListener("click", () => {
   const element = doc.elements[selected];
   if (!element || element.type !== "pad" || !catalog) return;
+  pushHistory();
   if (!Array.isArray(element.parts)) element.parts = [];
   element.parts.push(deepCopy(catalog.part_defaults.trigger));
   selectedPart = element.parts.length - 1;
@@ -1020,6 +1370,7 @@ el.deletePart.addEventListener("click", () => {
   const element = doc.elements[selected];
   if (!element || element.type !== "pad" || !Array.isArray(element.parts)) return;
   if (selectedPart < 0) return;
+  pushHistory();
   element.parts.splice(selectedPart, 1);
   selectedPart = Math.min(selectedPart, element.parts.length - 1);
   markDirty();
@@ -1084,6 +1435,8 @@ function rectFor(element, width, height) {
   const anchor = element.anchor || "tl";
   const x = posPx(element.x || 0, "x");
   const y = posPx(element.y || 0, "y");
+  const safeLeft = stageSafeLeftU * stageU; // mimics --sl on the phone (left anchors only)
+  const safeRight = stageSafeRightU * stageU; // mimics --sr on the phone (right anchors only)
   if (anchor === "cc") {
     return { x: stageW / 2 + x - width / 2, y: stageH / 2 + y - height / 2, w: width, h: height };
   }
@@ -1091,8 +1444,8 @@ function rectFor(element, width, height) {
   let top;
   if (anchor[0] === "t") top = y;
   else top = stageH - y - height;
-  if (anchor[1] === "l") left = x;
-  else if (anchor[1] === "r") left = stageW - x - width;
+  if (anchor[1] === "l") left = safeLeft + x;
+  else if (anchor[1] === "r") left = stageW - safeRight - x - width;
   else left = stageW / 2 + x - width / 2;
   return { x: left, y: top, w: width, h: height };
 }
@@ -1214,11 +1567,18 @@ function elementNode(element, index) {
   return node;
 }
 
+function measureStage() {
+  // border صفر على .stage، لذا القياس الخارجي هو نفسه صندوق المحتوى بدقة
+  // (بلا تقريب clientWidth الذي يغيّر النسبة قليلًا).
+  const rect = el.stage.getBoundingClientRect();
+  if (rect.width) stageW = rect.width;
+  if (rect.height) stageH = rect.height;
+  if (stageW > 0 && stageH > 0) stageU = Math.min(stageH / 100, stageW * 0.0055);
+}
+
 function renderStage() {
-  stageW = el.stage.clientWidth || stageW;
-  stageH = el.stage.clientHeight || stageH;
+  measureStage();
   if (!stageW || !stageH) return;
-  stageU = Math.min(stageH / 100, stageW * 0.0055);
   el.stage.style.setProperty("--u", stageU + "px");
 
   el.stageElements.textContent = "";
@@ -1269,23 +1629,334 @@ function updateStageInfo() {
   el.stageInfo.textContent = text;
 }
 
+const STAGE_PRESETS = {
+  "16:9": [16, 9],
+  "18:9": [18, 9],
+  "19.5:9": [19.5, 9],
+  "20:9": [20, 9],
+  "21:9": [21, 9],
+};
+const STAGE_RATIO_KEY = "dopad.panel.stageRatio";
+
+function clampSafety(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return 0;
+  return Math.min(50, number);
+}
+
+function ratioText(w, h) {
+  const value = w / h;
+  for (const [name, [pw, ph]] of Object.entries(STAGE_PRESETS)) {
+    if (Math.abs(pw / ph - value) < 0.004) return name;
+  }
+  return value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+function manualStageRatio() {
+  if (stageManualMode === "custom") return { w: stageManualCustom.w, h: stageManualCustom.h };
+  const [w, h] = STAGE_PRESETS[stageManualPreset] || STAGE_PRESETS["20:9"];
+  return { w, h };
+}
+
+function phoneSafeU(phone) {
+  if (!phone || !(phone.w > 0) || !(phone.h > 0)) return null;
+  const u = phone.u > 0 ? phone.u : Math.min(phone.h / 100, phone.w * 0.0055);
+  if (!(u > 0)) return { sl: 0, sr: 0 };
+  return { sl: clampSafety(phone.sl / u), sr: clampSafety(phone.sr / u) };
+}
+
+function updatePhoneNote() {
+  const phoneOption = el.stageAspect.querySelector('option[value="phone"]');
+  if (phoneOption) {
+    phoneOption.textContent = stagePhone
+      ? "الجوال المتصل (" + ratioText(stagePhone.w, stagePhone.h) + " — تلقائي)"
+      : "الجوال المتصل (تلقائي)";
+  }
+  if (stagePhone) {
+    const safe = phoneSafeU(stagePhone);
+    el.stagePhoneNote.textContent =
+      "الجوال المتصل: " + stagePhone.w + "×" + stagePhone.h +
+      " (" + ratioText(stagePhone.w, stagePhone.h) + ") • الحافة الآمنة: " +
+      safe.sl.toFixed(1) + "u / " + safe.sr.toFixed(1) + "u";
+  } else if (stageMode === "phone") {
+    const fallback = manualStageRatio();
+    el.stagePhoneNote.textContent =
+      "لم يتصل جوال بعد — تُستخدم النسبة " + ratioText(fallback.w, fallback.h) +
+      " مؤقتًا. شغّل الخادم وافتح التخطيط على الجوال للمطابقة التلقائية.";
+  } else {
+    el.stagePhoneNote.textContent =
+      "نسبة المعاينة: " + stageRatio.w + ":" + stageRatio.h +
+      " (≈ " + ratioText(stageRatio.w, stageRatio.h) + ")";
+  }
+}
+
+function saveStageSettings() {
+  try {
+    localStorage.setItem(STAGE_RATIO_KEY, JSON.stringify({
+      mode: stageMode,
+      manualMode: stageManualMode,
+      preset: stageManualPreset,
+      w: stageManualCustom.w,
+      h: stageManualCustom.h,
+      safeLeftU: stageManualSafeLeftU,
+      safeRightU: stageManualSafeRightU,
+    }));
+  } catch {
+    /* التخزين المحلي اختياري */
+  }
+}
+
+function applyStageSettings(persist) {
+  const phoneSafe = stageMode === "phone" ? phoneSafeU(stagePhone) : null;
+  if (phoneSafe) {
+    stageRatio = { w: stagePhone.w, h: stagePhone.h };
+    stageSafeLeftU = phoneSafe.sl;
+    stageSafeRightU = phoneSafe.sr;
+  } else {
+    stageRatio = manualStageRatio();
+    stageSafeLeftU = stageManualSafeLeftU;
+    stageSafeRightU = stageManualSafeRightU;
+  }
+
+  if (stageMode === "phone") el.stageAspect.value = "phone";
+  else if (stageManualMode === "custom") el.stageAspect.value = "custom";
+  else el.stageAspect.value = stageManualPreset;
+
+  const custom = el.stageAspect.value === "custom";
+  el.stageAspectWWrap.classList.toggle("hidden", !custom);
+  el.stageAspectHWrap.classList.toggle("hidden", !custom);
+  if (custom) {
+    el.stageAspectW.value = stageManualCustom.w;
+    el.stageAspectH.value = stageManualCustom.h;
+  }
+
+  const autoSafe = !!phoneSafe;
+  el.stageSafeLeft.value = Number(stageSafeLeftU.toFixed(2));
+  el.stageSafeRight.value = Number(stageSafeRightU.toFixed(2));
+  el.stageSafeLeft.readOnly = autoSafe;
+  el.stageSafeRight.readOnly = autoSafe;
+  updatePhoneNote();
+  if (persist) saveStageSettings();
+  if (activeTab === "editor") resizeStage();
+}
+
+function initStageAspect() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(STAGE_RATIO_KEY) || "null");
+  } catch {
+    saved = null;
+  }
+  if (saved && typeof saved === "object") {
+    // الإصدارات السابقة لم تكن تحفظ mode؛ نجعل «الجوال المتصل» هو الوضع
+    // الافتراضي مع الاحتفاظ بالنسبة المحفوظة كبديل عند غياب الجوال.
+    stageMode = saved.mode === "manual" ? "manual" : "phone";
+    const savedPreset = typeof saved.preset === "string" && STAGE_PRESETS[saved.preset] ? saved.preset : "20:9";
+    stageManualPreset = savedPreset;
+    stageManualMode = saved.manualMode === "custom" || saved.preset === "custom" ? "custom" : "preset";
+    const w = Number(saved.w);
+    const h = Number(saved.h);
+    if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+      stageManualCustom = { w, h };
+    }
+    if (Number.isFinite(Number(saved.safeLeftU)) || Number.isFinite(Number(saved.safeRightU))) {
+      stageManualSafeLeftU = clampSafety(saved.safeLeftU);
+      stageManualSafeRightU = clampSafety(saved.safeRightU);
+    } else if (Number.isFinite(Number(saved.safeU))) {
+      stageManualSafeLeftU = clampSafety(saved.safeU);
+      stageManualSafeRightU = stageManualSafeLeftU;
+    }
+  }
+  applyStageSettings(false);
+  el.stageAspect.addEventListener("change", () => {
+    const value = el.stageAspect.value;
+    if (value === "phone") {
+      stageMode = "phone";
+    } else if (value === "custom") {
+      stageMode = "manual";
+      stageManualMode = "custom";
+    } else if (STAGE_PRESETS[value]) {
+      stageMode = "manual";
+      stageManualMode = "preset";
+      stageManualPreset = value;
+    }
+    applyStageSettings(true);
+  });
+  const applyCustomInputs = () => {
+    const w = Number(el.stageAspectW.value);
+    const h = Number(el.stageAspectH.value);
+    stageMode = "manual";
+    stageManualMode = "custom";
+    if (Number.isFinite(w) && w > 0) stageManualCustom.w = w;
+    if (Number.isFinite(h) && h > 0) stageManualCustom.h = h;
+    applyStageSettings(true);
+  };
+  el.stageAspectW.addEventListener("change", applyCustomInputs);
+  el.stageAspectH.addEventListener("change", applyCustomInputs);
+  const onSafeChange = () => {
+    if (el.stageSafeLeft.readOnly) return;
+    stageManualSafeLeftU = clampSafety(el.stageSafeLeft.value);
+    stageManualSafeRightU = clampSafety(el.stageSafeRight.value);
+    el.stageSafeLeft.value = Number(stageManualSafeLeftU.toFixed(2));
+    el.stageSafeRight.value = Number(stageManualSafeRightU.toFixed(2));
+    if (!(stageMode === "phone" && stagePhone)) {
+      stageSafeLeftU = stageManualSafeLeftU;
+      stageSafeRightU = stageManualSafeRightU;
+      saveStageSettings();
+      updatePhoneNote();
+      if (activeTab === "editor") renderStage();
+    }
+  };
+  el.stageSafeLeft.addEventListener("change", onSafeChange);
+  el.stageSafeRight.addEventListener("change", onSafeChange);
+}
+
+function setSidePanel(name, persist = true) {
+  const panel = name === "props" ? "props" : name === "tools" ? "tools" : "library";
+  sidePanel = panel;
+  const showLibrary = panel === "library";
+  const showProps = panel === "props";
+  const showTools = panel === "tools";
+  el.sideLibrary.classList.toggle("hidden", !showLibrary);
+  el.sideProps.classList.toggle("hidden", !showProps);
+  el.sideToolbar.classList.toggle("hidden", !showTools);
+  el.sideLibraryTab.classList.toggle("active", showLibrary);
+  el.sidePropsTab.classList.toggle("active", showProps);
+  el.sideToolbarTab.classList.toggle("active", showTools);
+  el.sideLibraryTab.setAttribute("aria-selected", String(showLibrary));
+  el.sidePropsTab.setAttribute("aria-selected", String(showProps));
+  el.sideToolbarTab.setAttribute("aria-selected", String(showTools));
+  if (persist) {
+    try { localStorage.setItem(SIDE_PANEL_KEY, panel); } catch { /* ignore */ }
+  }
+}
+
+function initSidePanel() {
+  let saved = "";
+  try { saved = localStorage.getItem(SIDE_PANEL_KEY) || ""; } catch { saved = ""; }
+  setSidePanel(saved === "props" || saved === "tools" ? saved : "library", false);
+  el.sideLibraryTab.addEventListener("click", () => setSidePanel("library"));
+  el.sidePropsTab.addEventListener("click", () => setSidePanel("props"));
+  el.sideToolbarTab.addEventListener("click", () => setSidePanel("tools"));
+}
+
+function clampSplit(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return DEFAULT_SPLIT;
+  return Math.min(74, Math.max(30, number));
+}
+
+function applyEditorSplit(percent) {
+  const value = clampSplit(percent);
+  el.editorMain.style.setProperty("--preview-split", value + "%");
+  return value;
+}
+
+function saveEditorSplit(value) {
+  try { localStorage.setItem(SPLIT_KEY, String(Number(value.toFixed(1)))); } catch { /* ignore */ }
+}
+
+function initEditorSplit() {
+  let saved = Number.NaN;
+  try { saved = Number(localStorage.getItem(SPLIT_KEY)); } catch { saved = Number.NaN; }
+  let split = applyEditorSplit(Number.isFinite(saved) && saved > 0 ? saved : DEFAULT_SPLIT);
+
+  el.paneSplit.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const rect = el.editorMain.getBoundingClientRect();
+    if (!rect.height) return;
+    splitDrag = {
+      startY: event.clientY,
+      startHeight: el.stageWrap.getBoundingClientRect().height,
+      containerHeight: rect.height,
+    };
+    el.paneSplit.classList.add("dragging");
+    try { el.paneSplit.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    event.preventDefault();
+  });
+
+  el.paneSplit.addEventListener("pointermove", (event) => {
+    if (!splitDrag) return;
+    const delta = event.clientY - splitDrag.startY;
+    const height = splitDrag.startHeight + delta + 7;
+    split = applyEditorSplit((height / splitDrag.containerHeight) * 100);
+    resizeStage();
+    event.preventDefault();
+  });
+
+  const finishSplit = (event) => {
+    if (!splitDrag) return;
+    splitDrag = null;
+    el.paneSplit.classList.remove("dragging");
+    try {
+      if (el.paneSplit.hasPointerCapture(event.pointerId)) el.paneSplit.releasePointerCapture(event.pointerId);
+    } catch { /* ignore */ }
+    saveEditorSplit(split);
+  };
+  el.paneSplit.addEventListener("pointerup", finishSplit);
+  el.paneSplit.addEventListener("pointercancel", finishSplit);
+  el.paneSplit.addEventListener("dblclick", () => {
+    split = applyEditorSplit(DEFAULT_SPLIT);
+    saveEditorSplit(split);
+    resizeStage();
+  });
+}
+
 function resizeStage() {
-  const wrap = el.stageWrap.getBoundingClientRect();
-  const maxWidth = Math.max(220, wrap.width - 8);
-  const maxHeight = Math.max(150, wrap.height - 34);
+  const area = (el.stageArea || el.stageWrap).getBoundingClientRect();
+  const maxWidth = Math.max(220, area.width - 2);
+  const maxHeight = Math.max(140, area.height - 2);
+  const ratio = stageRatio.w / stageRatio.h;
   let width = maxWidth;
-  let height = (width * 9) / 16;
+  let height = width / ratio;
   if (height > maxHeight) {
     height = maxHeight;
-    width = (height * 16) / 9;
+    width = height * ratio;
   }
-  el.stage.style.width = Math.floor(width) + "px";
-  el.stage.style.height = Math.floor(height) + "px";
-  stageW = el.stage.clientWidth;
-  stageH = el.stage.clientHeight;
-  stageU = Math.min(stageH / 100, stageW * 0.0055);
-  el.stage.style.setProperty("--u", stageU + "px");
+  el.stage.style.width = Math.max(1, width) + "px";
+  el.stage.style.height = Math.max(1, height) + "px";
   renderStage();
+}
+
+let viewportBusy = false;
+let viewportKey = "";
+
+async function refreshPhoneViewport() {
+  if (viewportBusy) return;
+  if (!state || !state.running || !state.port) {
+    if (stagePhone || viewportKey) {
+      stagePhone = null;
+      viewportKey = "";
+      applyStageSettings(false);
+    }
+    return;
+  }
+  viewportBusy = true;
+  try {
+    const data = await api("/api/viewport");
+    const w = Number(data && data.w);
+    const h = Number(data && data.h);
+    const valid = !!(data && data.available && Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0);
+    const key = valid
+      ? [w, h, Number(data.u) || 0, Number(data.sl) || 0, Number(data.sr) || 0].join("|")
+      : "";
+    if (key === viewportKey) return;
+    viewportKey = key;
+    stagePhone = valid
+      ? { w, h, u: Number(data.u) || 0, sl: Number(data.sl) || 0, sr: Number(data.sr) || 0 }
+      : null;
+    applyStageSettings(false);
+  } catch {
+    if (stagePhone || viewportKey) {
+      stagePhone = null;
+      viewportKey = "";
+      applyStageSettings(false);
+    } else if (stageMode === "phone") {
+      updatePhoneNote();
+    }
+  } finally {
+    viewportBusy = false;
+  }
 }
 
 /* --------------------------------------------------------------- pad SVG */
@@ -1446,6 +2117,7 @@ function onElementDown(event) {
     y: Number(element.y) || 0,
     anchor: element.anchor || "tl",
     moved: false,
+    before: snapshotState(),
   };
   try {
     el.stage.setPointerCapture(event.pointerId);
@@ -1476,6 +2148,7 @@ el.handle.addEventListener("pointerdown", (event) => {
     type: element.type,
     shape: element.shape,
     moved: false,
+    before: snapshotState(),
   };
   try {
     el.stage.setPointerCapture(event.pointerId);
@@ -1500,6 +2173,7 @@ function onPointerMove(event) {
     drag.moved = true;
     markDirty();
     renderStage();
+    syncCodeEditor();
     event.preventDefault();
     return;
   }
@@ -1532,6 +2206,7 @@ function onPointerMove(event) {
     resize.moved = true;
     markDirty();
     renderStage();
+    syncCodeEditor();
     event.preventDefault();
   }
 }
@@ -1548,6 +2223,7 @@ function resizeDim(base, delta, axis) {
 
 function onPointerUp(event) {
   const changed = (drag && drag.moved) || (resize && resize.moved);
+  const before = (drag && drag.before) || (resize && resize.before);
   drag = null;
   resize = null;
   try {
@@ -1556,9 +2232,11 @@ function onPointerUp(event) {
     /* ignore */
   }
   if (changed) {
+    pushHistorySnapshot(before);
     markDirty();
     renderInspector();
     renderStage();
+    syncCodeEditor();
   }
 }
 
@@ -1586,6 +2264,17 @@ document.addEventListener("keydown", (event) => {
     saveLayout();
     return;
   }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    if (event.shiftKey) redo();
+    else undo();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+    event.preventDefault();
+    redo();
+    return;
+  }
   if (event.key === "Escape") {
     select(-1);
     return;
@@ -1597,6 +2286,7 @@ document.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? 2 : 0.5;
     const x = Number(element.x) || 0;
     const y = Number(element.y) || 0;
+    pushHistory();
     if (event.key === "ArrowLeft") element.x = round1(x - step);
     if (event.key === "ArrowRight") element.x = round1(x + step);
     if (event.key === "ArrowUp") element.y = round1(y - step);
@@ -1604,6 +2294,7 @@ document.addEventListener("keydown", (event) => {
     markDirty();
     renderStage();
     renderInspector();
+    syncCodeEditor();
   }
 });
 
@@ -1647,7 +2338,7 @@ function validateDoc(data) {
   }
 }
 
-function applyDoc(data, id, notify = false) {
+function applyDoc(data, id, notify = false, resetHistory = true) {
   validateDoc(data);
   doc = data;
   if (typeof doc.name !== "string") doc.name = id || "تخطيطي";
@@ -1657,8 +2348,11 @@ function applyDoc(data, id, notify = false) {
   selected = -1;
   selectedPart = -1;
   dirty = false;
+  codeInvalid = false;
+  if (resetHistory) clearHistory();
   updateDirty();
   renderAll();
+  syncCodeEditor(true);
   if (layouts.some((item) => item.id === layoutId)) el.layoutSelect.value = layoutId;
   if (notify) toast("تم تحميل " + (doc.name || layoutId));
 }
@@ -1682,8 +2376,12 @@ function newLayout() {
   selected = -1;
   selectedPart = -1;
   dirty = false;
+  codeInvalid = false;
+  clearHistory();
   updateDirty();
   renderAll();
+  syncCodeEditor(true);
+  setCodeStatus("", "");
   toast("تخطيط جديد");
 }
 
@@ -1742,6 +2440,23 @@ el.copyJson.addEventListener("click", async () => {
   }
 });
 
+el.undo.addEventListener("click", undo);
+el.redo.addEventListener("click", redo);
+el.codeInput.addEventListener("input", onCodeInput);
+el.codeInput.addEventListener("scroll", syncCodeScroll);
+el.codeInput.addEventListener("blur", () => commitCodeEdit(true));
+el.codeApply.addEventListener("click", () => applyCodeFromEditor(false));
+el.codeFormat.addEventListener("click", () => applyCodeFromEditor(true));
+
+el.layoutName.addEventListener("change", () => {
+  const name = el.layoutName.value.trim() || el.layoutId.value.trim() || "تخطيطي";
+  if (doc.name === name) return;
+  pushHistory();
+  doc.name = name;
+  markDirty();
+  syncCodeEditor();
+});
+
 el.importBtn.addEventListener("click", () => {
   if (dirty && !confirm("لديك تغييرات غير محفوظة. استيراد ملف وضياعها؟")) return;
   el.importFile.click();
@@ -1754,7 +2469,8 @@ el.importFile.addEventListener("change", () => {
     try {
       const data = JSON.parse(String(reader.result || ""));
       validateDoc(data);
-      applyDoc(data, file.name.replace(/\.json$/i, ""), false);
+      pushHistory();
+      applyDoc(data, file.name.replace(/\.json$/i, ""), false, false);
       dirty = true;
       updateDirty();
       toast("تم استيراد " + file.name);
@@ -1779,6 +2495,8 @@ function renderAll() {
   renderLayers();
   updateStageInfo();
   updateDirty();
+  syncCodeEditor();
+  updateHistoryButtons();
 }
 
 async function initEditor() {
@@ -1799,12 +2517,17 @@ async function initEditor() {
 /* --------------------------------------------------------------- boot */
 
 async function boot() {
+  initStageAspect();
+  initSidePanel();
+  initEditorSplit();
   await loadCatalog();
   await initEditor();
   await refreshState();
+  await refreshPhoneViewport();
   await refreshLogs();
 
   setInterval(refreshState, 1500);
+  setInterval(refreshPhoneViewport, 1500);
   setInterval(refreshLogs, 900);
   setInterval(updateUptime, 1000);
   setInterval(() => {

@@ -13,8 +13,7 @@
         { "type": "trigger", "key": "RT", "label": "RT", "angle": 225, "spread": 40, "poly": "19,50 0,50 50,100 50,81", "sweep": [180, 270], "dir": "ccw" }
       ]
     },
-    {
-      "type": "pad", "anchor": "bl", "x": 7, "y": 0, "size": 72, "metric": "diamond", "spread": 50, "inner": 0.56, "grow": 3, "parts": [
+    { "type": "pad", "anchor": "bl", "x": 7, "y": 0, "size": 72, "metric": "diamond", "spread": 50, "inner": 0.56, "grow": 3, "parts": [
         { "key": "UP", "angle": 0, "poly": "50,2 74,26 50,50 26,26", "stroke": 1.4, "arrow": true },
         { "key": "RIGHT", "angle": 90, "poly": "98,50 74,74 50,50 74,26", "stroke": 1.4, "arrow": true },
         { "key": "DOWN", "angle": 180, "poly": "50,98 26,74 50,50 74,74", "stroke": 1.4, "arrow": true },

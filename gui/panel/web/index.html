@@ -161,7 +161,14 @@
     <!-- ============================ المحرر ============================ -->
     <section class="page" id="page-editor">
       <div class="editor-grid">
-        <aside class="card palette">
+        <aside class="card editor-side">
+          <div class="side-tabs" role="tablist" aria-label="لوحة الأدوات">
+            <button class="side-tab active" id="side-library-tab" type="button" role="tab" aria-selected="true">المكتبة</button>
+            <button class="side-tab" id="side-props-tab" type="button" role="tab" aria-selected="false">الخصائص</button>
+            <button class="side-tab" id="side-toolbar-tab" type="button" role="tab" aria-selected="false">الإعدادات</button>
+          </div>
+          <div class="side-panel palette" id="side-library">
+
           <div class="card-head">
             <div>
               <h2>المكتبة</h2>
@@ -180,49 +187,9 @@
           <div class="button-grid" id="trigger-grid"></div>
 
           <div class="note small" id="catalog-note"></div>
-        </aside>
-
-        <section class="editor-main">
-          <div class="card toolbar">
-            <div class="row">
-              <label class="grow">التخطيط
-                <select id="layout-select"></select>
-              </label>
-              <button class="btn small" id="load-layout" type="button">تحميل</button>
-              <button class="btn small ghost" id="new-layout" type="button">جديد</button>
-            </div>
-            <div class="row">
-              <label class="grow">اسم الملف
-                <input id="layout-id" type="text" spellcheck="false" placeholder="my-layout">
-              </label>
-              <label class="grow">الاسم المعروض
-                <input id="layout-name" type="text" placeholder="تخطيطي">
-              </label>
-              <button class="btn small" id="save-layout" type="button">حفظ</button>
-            </div>
-            <div class="row">
-              <button class="btn small ghost" id="import" type="button">استيراد JSON</button>
-              <button class="btn small primary" id="export" type="button">تصدير JSON</button>
-              <button class="btn small ghost" id="copy-json" type="button">نسخ JSON</button>
-              <span class="badge warn hidden" id="dirty">غير محفوظ</span>
-            </div>
           </div>
+          <div class="side-panel inspector hidden" id="side-props">
 
-          <div class="stage-wrap" id="stage-wrap">
-            <div class="stage" id="stage">
-              <div class="stage-grid"></div>
-              <div class="stage-elements" id="stage-elements"></div>
-              <div class="selection hidden" id="selection"></div>
-              <div class="handle hidden" id="selection-handle"></div>
-            </div>
-            <div class="stage-caption">
-              <span id="stage-info">—</span>
-              <span class="muted">اسحب العنصر لتحريكه • اسحب المقبض لتغيير الحجم • Delete للحذف</span>
-            </div>
-          </div>
-        </section>
-
-        <aside class="card inspector">
           <div class="card-head">
             <div>
               <h2>الخصائص</h2>
@@ -259,7 +226,117 @@
             <button class="btn small ghost" id="lower" type="button">خفض</button>
             <button class="btn small danger" id="del" type="button">حذف</button>
           </div>
+          </div>
+          <div class="side-panel tool-panel hidden" id="side-toolbar">
+            <div class="tool-section">
+              <h3>التخطيط</h3>
+              <label class="tb-field">التخطيط
+                <select id="layout-select"></select>
+              </label>
+              <div class="tool-buttons">
+                <button class="btn small" id="load-layout" type="button">تحميل</button>
+                <button class="btn small ghost" id="new-layout" type="button">جديد</button>
+              </div>
+            </div>
+            <div class="tool-section">
+              <h3>الملف</h3>
+              <label class="tb-field">اسم الملف
+                <input id="layout-id" type="text" spellcheck="false" placeholder="my-layout">
+              </label>
+              <label class="tb-field">الاسم المعروض
+                <input id="layout-name" type="text" placeholder="تخطيطي">
+              </label>
+              <div class="tool-buttons">
+                <button class="btn small" id="save-layout" type="button">حفظ</button>
+                <span class="badge warn hidden" id="dirty">غير محفوظ</span>
+              </div>
+            </div>
+            <div class="tool-section">
+              <h3>الإجراءات</h3>
+              <div class="tool-button-grid">
+                <button class="btn small ghost" id="import" type="button">استيراد JSON</button>
+                <button class="btn small primary" id="export" type="button">تصدير JSON</button>
+                <button class="btn small ghost" id="copy-json" type="button">نسخ JSON</button>
+                <button class="btn small ghost" id="undo" type="button" title="تراجع عن آخر تعديل (Ctrl+Z)" disabled>تراجع</button>
+                <button class="btn small ghost" id="redo" type="button" title="إعادة آخر تعديل (Ctrl+Shift+Z)" disabled>إعادة</button>
+              </div>
+            </div>
+            <div class="tool-section">
+              <h3>إعدادات المعاينة</h3>
+              <label class="tb-field">أبعاد الشاشة
+                <select id="stage-aspect">
+                  <option value="phone" selected>الجوال المتصل (تلقائي)</option>
+                  <option value="16:9">16:9</option>
+                  <option value="18:9">18:9</option>
+                  <option value="19.5:9">19.5:9 (iPhone)</option>
+                  <option value="20:9">20:9 (هاتف حديث)</option>
+                  <option value="21:9">21:9</option>
+                  <option value="custom">مخصص</option>
+                </select>
+              </label>
+              <div class="tool-field-row">
+                <label id="stage-aspect-w-wrap" class="tb-field hidden">العرض
+                  <input id="stage-aspect-w" type="number" min="1" step="0.1" value="20">
+                </label>
+                <label id="stage-aspect-h-wrap" class="tb-field hidden">الارتفاع
+                  <input id="stage-aspect-h" type="number" min="1" step="0.1" value="9">
+                </label>
+              </div>
+              <div class="tool-field-row">
+                <label class="tb-field" title="الحافة الآمنة اليسرى بوحدة u (تُحسب تلقائيًا من الجوال المتصل)">حافة يسار (u)
+                  <input id="stage-safe-left" type="number" min="0" max="50" step="0.1" value="0">
+                </label>
+                <label class="tb-field" title="الحافة الآمنة اليمنى بوحدة u (تُحسب تلقائيًا من الجوال المتصل)">حافة يمين (u)
+                  <input id="stage-safe-right" type="number" min="0" max="50" step="0.1" value="0">
+                </label>
+              </div>
+              <span class="stage-phone-note" id="stage-phone-note"></span>
+            </div>
+          </div>
         </aside>
+
+        <section class="editor-main" id="editor-main">
+
+          <section class="card stage-wrap" id="stage-wrap">
+            <div class="pane-head">
+              <div class="pane-title">
+                <h3>المعاينة الحية</h3>
+                <span class="pane-meta" id="stage-info">—</span>
+              </div>
+            </div>
+            <div class="stage-area" id="stage-area">
+              <div class="stage" id="stage">
+                <div class="stage-grid"></div>
+                <div class="stage-elements" id="stage-elements"></div>
+                <div class="selection hidden" id="selection"></div>
+                <div class="handle hidden" id="selection-handle"></div>
+              </div>
+            </div>
+            <div class="stage-caption">
+              <span class="muted">اسحب العنصر لتحريكه • اسحب المقبض لتغيير الحجم • Delete للحذف</span>
+            </div>
+          </section>
+
+          <div class="pane-split" id="pane-split" role="separator" aria-orientation="horizontal" title="اسحب لتغيير ارتفاع المعاينة والكود — نقرة مزدوجة لإعادة الضبط"></div>
+
+          <section class="card code-wrap" id="code-wrap">
+            <div class="pane-head">
+              <div class="pane-title">
+                <h3>الكود الفعلي (JSON)</h3>
+                <span class="muted small">عدّل الكود مباشرة؛ التغييرات الصالحة تُطبَّق فورًا على المعاينة.</span>
+              </div>
+              <div class="row">
+                <button class="btn small" id="code-apply" type="button">تطبيق</button>
+                <button class="btn small ghost" id="code-format" type="button">تنسيق</button>
+              </div>
+            </div>
+            <div class="code-status" id="code-status"></div>
+            <div class="code-editor">
+              <pre class="code-highlight" id="code-highlight" aria-hidden="true"><code id="code-highlight-code"></code></pre>
+              <textarea id="code-input" class="code-input" spellcheck="false" wrap="off" dir="ltr" aria-label="كود التخطيط بصيغة JSON"></textarea>
+            </div>
+          </section>
+        </section>
       </div>
     </section>
   </main>

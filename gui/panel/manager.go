@@ -397,6 +397,36 @@ func (m *Manager) FetchQR() ([]byte, error) {
 	return data, nil
 }
 
+// FetchViewport asks the running DOpad server for the last connected phone's
+// viewport metrics (width, height, u, safe-area insets) so the editor preview
+// can match the real device exactly.
+func (m *Manager) FetchViewport() ([]byte, error) {
+	m.mu.Lock()
+	running := m.running
+	port := m.port
+	m.mu.Unlock()
+
+	if !running || port == "" {
+		return nil, errors.New("الخادم لا يعمل")
+	}
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/viewport")
+	if err != nil {
+		return nil, errors.New("تعذّر جلب قياس شاشة الجوال")
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("الخادم أعاد الحالة %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if err != nil {
+		return nil, errors.New("تعذّرت قراءة قياس شاشة الجوال")
+	}
+	return data, nil
+}
+
 func killCommand() string {
 	path, err := exec.LookPath("kill")
 	if err != nil || path == "" {

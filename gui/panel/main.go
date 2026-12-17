@@ -226,6 +226,7 @@ func (a *App) handler() http.Handler {
 	mux.HandleFunc("/api/state", a.guard(a.apiState))
 	mux.HandleFunc("/api/catalog", a.guard(a.apiCatalog))
 	mux.HandleFunc("/api/qr", a.guard(a.apiQR))
+	mux.HandleFunc("/api/viewport", a.guard(a.apiViewport))
 	mux.HandleFunc("/api/logs", a.guard(a.apiLogs))
 	mux.HandleFunc("/api/clear-logs", a.guard(a.apiClearLogs))
 	mux.HandleFunc("/api/start", a.guard(a.apiStart))
@@ -257,6 +258,17 @@ func (a *App) apiQR(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (a *App) apiViewport(w http.ResponseWriter, _ *http.Request) {
+	data, err := a.mgr.FetchViewport()
+	if err != nil || len(data) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"available": false})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data)
 }

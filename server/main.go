@@ -48,10 +48,21 @@ func envOr(name, fallback string) string {
 // وإن اختارها هاتف آخر انتقلت إليه مع بقاء الذراع نفسها (لا تُفصل في اللعبة
 // ولا يتغير ترقيمها).
 
+type clientViewport struct {
+	Available bool    `json:"available"`
+	W         int     `json:"w"`
+	H         int     `json:"h"`
+	U         float64 `json:"u"`
+	SL        float64 `json:"sl"`
+	SR        float64 `json:"sr"`
+	At        int64   `json:"at"`
+}
+
 type slot struct {
-	pad  *Pad
-	id   uint64  // معرّف الاتصال الحالي (0 = خالية)
-	conn *wsConn // لإرسال "replaced" للهاتف القديم
+	pad      *Pad
+	id       uint64          // معرّف الاتصال الحالي (0 = خالية)
+	conn     *wsConn         // لإرسال "replaced" للهاتف القديم
+	viewport *clientViewport // قياس شاشة الهاتف المتصل (للمعاينة في اللوحة)
 }
 
 var (
@@ -79,7 +90,7 @@ func claim(n int, id uint64, conn *wsConn) (*Pad, error) {
 	}
 	pad := slots[n].pad
 	oldID, oldConn := slots[n].id, slots[n].conn
-	slots[n].id, slots[n].conn = id, conn
+	slots[n].id, slots[n].conn, slots[n].viewport = id, conn, nil
 	slotMu.Unlock()
 
 	if oldID != 0 && oldID != id && oldConn != nil {
@@ -102,7 +113,7 @@ func release(n int, id uint64) {
 	if slots[n].id != id {
 		return
 	}
-	slots[n].id, slots[n].conn = 0, nil
+	slots[n].id, slots[n].conn, slots[n].viewport = 0, nil, nil
 	if slots[n].pad != nil {
 		slots[n].pad.apply(make([]byte, 8))
 	}
@@ -242,6 +253,28 @@ func slotsState(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, busy)
 }
 
+// viewportState يعيد قياس شاشة أحدث هاتف متصل (إن وُجد) كي تطابق معاينة
+// لوحة التحكم أبعاد الجوال الفعلية والحواف الآمنة بدقة.
+func viewportState(w http.ResponseWriter, _ *http.Request) {
+	slotMu.Lock()
+	var best *clientViewport
+	for i := range slots {
+		v := slots[i].viewport
+		if v == nil {
+			continue
+		}
+		if best == nil || v.At > best.At {
+			best = v
+		}
+	}
+	var out clientViewport
+	if best != nil {
+		out = *best
+	}
+	slotMu.Unlock()
+	writeJSON(w, out)
+}
+
 // manifestHandler يخدم Web App Manifest بنوع MIME الصحيح، لأن Go لا يعرف
 // امتداد .webmanifest افتراضيًّا. هذا ما يسمح بتثبيت اللعبة كتطبيق ويب على
 // الشاشة الرئيسية — وهو السبيل الوحيد للشاشة الكاملة على iPhone.
@@ -337,6 +370,37 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		case wsPing:
 			_ = wc.write(wsPong, data)
+		case wsText:
+			var v struct {
+				W  int     `json:"w"`
+				H  int     `json:"h"`
+				U  float64 `json:"u"`
+				SL float64 `json:"sl"`
+				SR float64 `json:"sr"`
+			}
+			if json.Unmarshal(data, &v) == nil && v.W >= 100 && v.W <= 20000 && v.H >= 100 && v.H <= 20000 {
+				if v.SL < 0 {
+					v.SL = 0
+				}
+				if v.SR < 0 {
+					v.SR = 0
+				}
+				u := v.U
+				if !(u > 0) || u > 1000 {
+					u = float64(v.H) / 100
+					if limit := 0.0055 * float64(v.W); limit < u {
+						u = limit
+					}
+				}
+				slotMu.Lock()
+				if slots[n].id == id {
+					slots[n].viewport = &clientViewport{
+						Available: true, W: v.W, H: v.H, U: u, SL: v.SL, SR: v.SR,
+						At: time.Now().UnixMilli(),
+					}
+				}
+				slotMu.Unlock()
+			}
 		case wsBinary:
 			if len(data) == 8 {
 				pad.apply(data)
@@ -555,6 +619,7 @@ func main() {
 	mux.HandleFunc("/api/layouts", layoutsList(layouts))
 	mux.HandleFunc("/ws", wsHandler)
 	mux.HandleFunc("/slots", slotsState)
+	mux.HandleFunc("/viewport", viewportState)
 	mux.HandleFunc("/manifest.webmanifest", manifestHandler(web))
 	mux.HandleFunc("/qr", qrHandler(qrNow))
 
