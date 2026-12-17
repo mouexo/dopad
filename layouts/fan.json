@@ -14,7 +14,7 @@
         { "key": "LEFT",  "angle": 117,  "spread": 19, "arc": [24, 38, 98, 136],   "label": "◀", "fs": 11 },
         { "key": "BACK",  "angle": 20,   "spread": 19, "arc": [40, 49, 1, 39],   "icon": "view", "size": 10 }
       ] },
-    { "type": "stick", "side": "left", "anchor": "bl", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 32, "knob": 12, "sb": true },
+    { "type": "stick", "side": "left", "anchor": "bl", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 30, "knob": 12, "sb": true },
 
     { "type": "pad", "anchor": "br", "x": -12, "y": -12, "size": 80, "grow": 8,
       "parts": [
@@ -24,7 +24,7 @@
         { "key": "A",     "angle": -117, "spread": 19, "arc": [24, 38, -136, -98], "color": "a", "label": "A", "fs": 11 },
         { "key": "START", "angle": -20,  "spread": 19, "arc": [40, 49, -39, -1], "icon": "menu", "size": 10 }
       ] },
-    { "type": "stick", "side": "right", "anchor": "br", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 32, "knob": 12, "sb": true },
+    { "type": "stick", "side": "right", "anchor": "br", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 30, "knob": 12, "sb": true },
 
 
     { "type": "button", "key": "HOME", "icon": "home", "shape": "round", "w": 12, "anchor": "bc", "x": 7, "y": 2, "z": 5 },

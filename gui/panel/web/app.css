@@ -540,13 +540,21 @@ main { flex: 1; min-height: 0; }
   width: 100%;
   height: 100%;
   padding: 10px 12px;
+  border: 0;
+  box-sizing: border-box;
   font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.55;
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  word-spacing: normal;
   direction: ltr;
   text-align: left;
   white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
   tab-size: 2;
+  -moz-tab-size: 2;
   overflow: auto;
 }
 .code-highlight {
@@ -555,7 +563,20 @@ main { flex: 1; min-height: 0; }
   color: #dbe5f5;
   background: transparent;
 }
-.code-highlight code { font: inherit; color: inherit; }
+.code-highlight code {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  white-space: inherit;
+  min-width: 100%;
+  min-height: 100%;
+}
 .code-input {
   z-index: 1;
   resize: none;
@@ -563,7 +584,6 @@ main { flex: 1; min-height: 0; }
   color: transparent;
   -webkit-text-fill-color: transparent;
   caret-color: #e8f0ff;
-  border: 0;
   outline: none;
 }
 .code-input::selection { background: rgba(127, 168, 224, 0.28); }

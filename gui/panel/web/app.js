@@ -204,6 +204,17 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function apiText(path) {
+  const response = await fetch(path, { headers: { "X-DOpad-Token": TOKEN } });
+  const text = await response.text();
+  if (!response.ok) {
+    let data = {};
+    try { data = JSON.parse(text); } catch { data = { error: text }; }
+    throw new Error(data.error || response.statusText || "خطأ غير معروف");
+  }
+  return text;
+}
+
 function setConn(ok, text) {
   el.connDot.classList.toggle("ok", ok === true);
   el.connDot.classList.toggle("bad", ok === false);
@@ -659,6 +670,17 @@ function jsonText() {
   return serializeDoc(doc) + "\n";
 }
 
+function layoutJsonText() {
+  const canonical = jsonText();
+  if (el.codeInput) {
+    const value = el.codeInput.value;
+    if (value && canonicalDocText(value) === canonical) {
+      return value.endsWith("\n") ? value : value + "\n";
+    }
+  }
+  return canonical;
+}
+
 function snapshotState() {
   return { doc: deepCopy(doc), layoutId };
 }
@@ -789,15 +811,90 @@ function syncCodeScroll() {
 
 function syncCodeHighlight() {
   if (!el.codeInput || !el.codeHighlightCode) return;
-  el.codeHighlightCode.innerHTML = highlightJson(el.codeInput.value);
+  const value = el.codeInput.value;
+  // يحافظ على سطر النهاية كما يعرضه textarea (النهاية بسطر جديد تُنشئ سطرًا مرئيًا إضافيًا).
+  el.codeHighlightCode.innerHTML = highlightJson(value) + (value.endsWith("\n") ? " " : "");
   syncCodeScroll();
+}
+
+function canonicalDocText(text) {
+  try {
+    const data = JSON.parse(text);
+    validateDoc(data);
+    if (typeof data.name !== "string" || !data.name.trim()) data.name = layoutId || "تخطيطي";
+    return serializeDoc(data) + "\n";
+  } catch {
+    return null;
+  }
+}
+
+function preserveBlankLines(oldText, newText) {
+  const oldLines = String(oldText || "").split("\n");
+  const newLines = String(newText || "").split("\n");
+  const hasBlank = oldLines.some((line) => line.trim() === "");
+  if (!hasBlank) return newText;
+
+  const result = [];
+  let oi = 0;
+  for (let ni = 0; ni < newLines.length; ni++) {
+    const line = newLines[ni];
+
+    // Find matching line in old text (exact first, then trimmed fallback).
+    let found = -1;
+    for (let j = oi; j < oldLines.length; j++) {
+      if (oldLines[j] === line) { found = j; break; }
+    }
+    if (found === -1) {
+      const trimmed = line.trim();
+      if (trimmed) {
+        for (let j = oi; j < oldLines.length; j++) {
+          if (oldLines[j].trim() === trimmed) { found = j; break; }
+        }
+      }
+    }
+
+    if (found !== -1) {
+      for (let j = oi; j < found; j++) {
+        if (oldLines[j].trim() === "" && !(result.length && result[result.length - 1] === "")) {
+          result.push("");
+        }
+      }
+      oi = found + 1;
+    }
+
+    if (line.trim() === "" && result.length && result[result.length - 1] === "") continue;
+    result.push(line);
+  }
+
+  for (let j = oi; j < oldLines.length; j++) {
+    if (oldLines[j].trim() === "" && !(result.length && result[result.length - 1] === "")) {
+      result.push("");
+    }
+  }
+
+  return result.join("\n");
 }
 
 function syncCodeEditor(force = false) {
   if (!el.codeInput) return;
   if (!force && document.activeElement === el.codeInput) return;
   const text = jsonText();
-  if (el.codeInput.value !== text) el.codeInput.value = text;
+  if (el.codeInput.value !== text) {
+    if (!force) {
+      // Preserve user's manual formatting (including blank lines) when it represents the same layout.
+      const currentCanonical = canonicalDocText(el.codeInput.value);
+      if (currentCanonical !== null && currentCanonical === text) {
+        syncCodeHighlight();
+        return;
+      }
+      // Doc changed (e.g. inspector/stage edit): update code but keep user's blank lines.
+      const merged = preserveBlankLines(el.codeInput.value, text);
+      if (el.codeInput.value !== merged) el.codeInput.value = merged;
+      syncCodeHighlight();
+      return;
+    }
+    el.codeInput.value = text;
+  }
   syncCodeHighlight();
 }
 
@@ -855,7 +952,14 @@ function onCodeInput() {
 }
 
 function applyCodeFromEditor(format = false) {
-  const text = el.codeInput.value;
+  let text = el.codeInput.value;
+  // Trim spaces inside blank/line endings, but keep the blank lines themselves.
+  const cleaned = text.replace(/[ \t]+(\r?\n|$)/g, "$1");
+  if (cleaned !== text) {
+    text = cleaned;
+    el.codeInput.value = text;
+    syncCodeHighlight();
+  }
   let data;
   try {
     data = JSON.parse(text);
@@ -868,11 +972,18 @@ function applyCodeFromEditor(format = false) {
   }
   codeInvalid = false;
   applyCodeDoc(data);
-  commitCodeEdit(true);
-  setCodeStatus("✓ تم التطبيق", "ok");
   if (format) {
-    el.codeInput.value = jsonText();
-    syncCodeHighlight();
+    // Standard format (canonical structure) while preserving user's blank lines.
+    const canonical = jsonText();
+    const merged = preserveBlankLines(text, canonical).replace(/[ \t]+(\r?\n|$)/g, "$1");
+    if (el.codeInput.value !== merged) {
+      el.codeInput.value = merged;
+      syncCodeHighlight();
+    }
+  }
+  commitCodeEdit(false);
+  setCodeStatus(format ? "✓ تم التنسيق والتطبيق" : "✓ تم التطبيق", "ok");
+  if (format) {
     toast("تم تنسيق الكود");
   } else {
     toast("تم تطبيق الكود");
@@ -2338,7 +2449,7 @@ function validateDoc(data) {
   }
 }
 
-function applyDoc(data, id, notify = false, resetHistory = true) {
+function applyDoc(data, id, notify = false, resetHistory = true, sourceText = "") {
   validateDoc(data);
   doc = data;
   if (typeof doc.name !== "string") doc.name = id || "تخطيطي";
@@ -2352,7 +2463,19 @@ function applyDoc(data, id, notify = false, resetHistory = true) {
   if (resetHistory) clearHistory();
   updateDirty();
   renderAll();
-  syncCodeEditor(true);
+  if (typeof sourceText === "string" && sourceText.trim()) {
+    const normalized = sourceText.replace(/\r\n?/g, "\n");
+    const canonical = canonicalDocText(normalized);
+    if (canonical !== null && canonical === jsonText()) {
+      // Keep original file formatting/blank lines.
+      el.codeInput.value = normalized.endsWith("\n") ? normalized : normalized + "\n";
+      syncCodeHighlight();
+    } else {
+      syncCodeEditor(true);
+    }
+  } else {
+    syncCodeEditor(true);
+  }
   if (layouts.some((item) => item.id === layoutId)) el.layoutSelect.value = layoutId;
   if (notify) toast("تم تحميل " + (doc.name || layoutId));
 }
@@ -2360,8 +2483,9 @@ function applyDoc(data, id, notify = false, resetHistory = true) {
 async function loadLayout(id) {
   if (dirty && !confirm("لديك تغييرات غير محفوظة. تحميل التخطيط وضياعها؟")) return;
   try {
-    const data = await api("/api/layouts/" + encodeURIComponent(id));
-    applyDoc(data, id, true);
+    const text = await apiText("/api/layouts/" + encodeURIComponent(id));
+    const data = JSON.parse(text);
+    applyDoc(data, id, true, true, text);
   } catch (error) {
     toast(error.message, true);
   }
@@ -2396,7 +2520,7 @@ async function saveLayout() {
   try {
     const result = await api("/api/layouts/" + encodeURIComponent(id), {
       method: "POST",
-      body: jsonText(),
+      body: layoutJsonText(),
     });
     dirty = false;
     updateDirty();
@@ -2410,7 +2534,7 @@ async function saveLayout() {
 function exportJson() {
   const id = (el.layoutId.value.trim() || "layout").replace(/[^A-Za-z0-9._-]+/g, "-");
   doc.name = el.layoutName.value.trim() || id;
-  const blob = new Blob([jsonText()], { type: "application/json" });
+  const blob = new Blob([layoutJsonText()], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -2433,7 +2557,7 @@ el.exportBtn.addEventListener("click", exportJson);
 
 el.copyJson.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(jsonText());
+    await navigator.clipboard.writeText(layoutJsonText());
     toast("تم نسخ JSON إلى الحافظة");
   } catch (error) {
     toast("تعذّر النسخ: " + error.message, true);
@@ -2444,7 +2568,7 @@ el.undo.addEventListener("click", undo);
 el.redo.addEventListener("click", redo);
 el.codeInput.addEventListener("input", onCodeInput);
 el.codeInput.addEventListener("scroll", syncCodeScroll);
-el.codeInput.addEventListener("blur", () => commitCodeEdit(true));
+el.codeInput.addEventListener("blur", () => commitCodeEdit(false));
 el.codeApply.addEventListener("click", () => applyCodeFromEditor(false));
 el.codeFormat.addEventListener("click", () => applyCodeFromEditor(true));
 
@@ -2467,10 +2591,11 @@ el.importFile.addEventListener("change", () => {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const data = JSON.parse(String(reader.result || ""));
+      const text = String(reader.result || "");
+      const data = JSON.parse(text);
       validateDoc(data);
       pushHistory();
-      applyDoc(data, file.name.replace(/\.json$/i, ""), false, false);
+      applyDoc(data, file.name.replace(/\.json$/i, ""), false, false, text);
       dirty = true;
       updateDirty();
       toast("تم استيراد " + file.name);
@@ -2503,8 +2628,9 @@ async function initEditor() {
   await loadLayouts();
   if (layouts.some((item) => item.id === "classic")) {
     try {
-      const data = await api("/api/layouts/classic");
-      applyDoc(data, "classic", false);
+      const text = await apiText("/api/layouts/classic");
+      const data = JSON.parse(text);
+      applyDoc(data, "classic", false, true, text);
     } catch {
       newLayout();
     }
