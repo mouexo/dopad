@@ -56,7 +56,7 @@ type slot struct {
 
 var (
 	slotMu      sync.Mutex
-	slots       []slot // الطول = عدد اللاعبين (DOPAD_PLAYERS، الافتراضي 6)
+	slots       []slot // الطول = عدد اللاعبين (DOPAD_PLAYERS، الافتراضي 8)
 	connCounter uint64 // عداد تزيده لكل اتصال جديد
 )
 
@@ -495,7 +495,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "لم أجد مجلد web (الذي فيه index.html). ضعه بجانب الملف التنفيذي أو حدّد DOPAD_WEB=/المسار")
 		os.Exit(1)
 	}
-	players := 6
+	players := 8
 	if v, err := strconv.Atoi(os.Getenv("DOPAD_PLAYERS")); err == nil && v >= 1 && v <= 16 {
 		players = v
 	}

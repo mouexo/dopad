@@ -728,9 +728,9 @@ function setProp(object, key, value) {
 const propOrder = [
   "type", "key", "label", "icon", "action", "shape", "color",
   "anchor", "x", "y", "w", "h", "size", "z", "latch",
-  "side", "area", "ring", "knob", "travel", "reach", "rest",
+  "side", "area", "ring", "knob", "travel", "reach", "rest", "sb",
   "metric", "spread", "inner", "grow", "fill", "edge",
-  "dir", "from", "angle", "arc", "poly", "sweep", "at", "fs", "arrow",
+  "dir", "from", "angle", "arc", "poly", "stroke", "sweep", "at", "fs", "arrow",
 ];
 
 function propsFor(object, isPart) {
@@ -1387,6 +1387,10 @@ function renderPad(svg, element) {
     if (part.color) className += " c-" + part.color;
     if (kind === "trigger") className += " trig-base";
     shape.setAttribute("class", className);
+    if (part.poly && part.stroke != null) {
+      const strokeWidth = Number(part.stroke);
+      if (Number.isFinite(strokeWidth)) shape.style.strokeWidth = String(Math.max(0, strokeWidth));
+    }
     svg.appendChild(shape);
 
     if (part.arrow) {

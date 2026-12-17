@@ -372,13 +372,14 @@ const uPx = () => $("#probe").getBoundingClientRect().width; // قيمة u با�
    trigger  مزلاق مستطيل مستقل ............ key (LT|RT)، label، dir (top|bottom|left|right) لاتجاه التعبئة
    stick    عصا (الصفر = نقطة لمس الإصبع)  side (left|right)، منطقة اللمس: area ("left"|"right" نصف الشاشة)
                                            أو الصندوق (anchor,x,y,size) مع reach (نسبة من نصف قطره)،
-                                           ring (قطر الحلقة)، knob (قطر المقبض)، travel (أقصى إزاحة)، rest (إظهارها وهي ساكنة)
+                                           ring (قطر الحلقة)، knob (قطر المقبض)، travel (أقصى إزاحة)، rest (إظهارها وهي ساكنة)،
+                                           sb (زر العصا: النقر المزدوج يضغط LS/RS، والنقر المزدوج مع السحب يبقيه مضغوطًا)
    pad      إطار (Frame) بمركز مشترك وإحداثيات 0..100: يجمع أجزاء من أي نوع
             الإطار: size أو w/h، metric ("circle"|"diamond")، spread (تسامح الزاوية)، inner (منطقة ميتة)،
                     reach، grow (تسامح البعد حول arc، افتراضي 6)
             كل جزء: type ("button" الافتراضي | "trigger")، angle (اتجاهه من الأعلى مع عقارب الساعة)،
                     arc [r1,r2,a0,a1] أو poly "x,y x,y …"، spread، color، label/icon مع at [x,y]، fs
-              button : key (زر أو مصفوفة أزرار)، arrow، latch
+              button : key (زر أو مصفوفة أزرار)، arrow، latch، stroke (سُمك الحد الفاصل حول poly)
               trigger: key (LT|RT)، dir = cw|ccw (قطاعي، الافتراضي للقوس) | out|in (شعاعي) | top|bottom|left|right (خطي، الافتراضي للمضلّع)،
                        sweep [a0,a1] لمدى الزاوية في المضلّعات (يُحسب تلقائيًا إن حُذف)
    ===================================================================== */
@@ -427,6 +428,13 @@ const BUILD = {
     ring.style.zIndex = knob.style.zIndex = curZ;
     stage.append(ring, knob);
     const showRest = o.rest ?? !o.area;
+    // sb (stick button): double-tap = click LS/RS, double-tap + drag = hold it while moving.
+    const sb = o.sb === true;
+    const sbMask = side === "left" ? BTN.LS : BTN.RS;
+    const SB_DBL_MS = 320, SB_TAP_MS = 260; // أقصى فاصل بين اللمستين وأقصى طول للنقرة
+    const tapSlop = () => Math.max(10, 4 * uPx());
+    const dblSlop = () => Math.max(24, 8 * uPx());
+    const sbVisual = (on) => { for (const n of [ring, knob]) n.classList.toggle("sb-on", on); };
     const center = () => { const r = box.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
     const put = (n, x, y) => { // إحداثيات المتصفح → إحداثيات #stage
       const r = stage.getBoundingClientRect();
@@ -439,6 +447,7 @@ const BUILD = {
     hooks.push(rest);
 
     let id = null, ox = 0, oy = 0;
+    let sbDown = false, sbDouble = false, moved = false, downAt = 0, downX = 0, downY = 0, lastTap = null;
     const follow = (x, y) => {
       const lim = travelU * uPx();
       let dx = x - ox, dy = y - oy; const d = Math.hypot(dx, dy);
@@ -457,11 +466,34 @@ const BUILD = {
         id = tid; ox = x; oy = y;
         ring.classList.remove("free"); knob.classList.remove("free");
         for (const n of [ring, knob]) { put(n, x, y); n.style.display = "block"; } // الحلقة تنتقل تحت الإصبع
+        if (sb) {
+          const now = performance.now();
+          downAt = now; downX = x; downY = y; moved = sbDouble = false;
+          if (lastTap) {
+            const isDouble = now - lastTap.t <= SB_DBL_MS &&
+              Math.hypot(x - lastTap.x, y - lastTap.y) <= dblSlop();
+            lastTap = null;
+            if (isDouble) {
+              sbDouble = sbDown = true;
+              press(sbMask); sbVisual(true); // يبقى مضغوطًا حتى رفع الإصبع (مع السحب أو بدونه)
+            }
+          }
+        }
         follow(x, y);
       },
-      move(tid, x, y) { if (tid === id) follow(x, y); },
+      move(tid, x, y) {
+        if (tid !== id) return;
+        if (sb && !moved && Math.hypot(x - downX, y - downY) > tapSlop()) moved = true;
+        follow(x, y);
+      },
       up(tid) {
         if (tid !== id) return;
+        if (sb) {
+          const now = performance.now();
+          if (sbDown) { sbDown = false; release(sbMask); sbVisual(false); }
+          if (!sbDouble && !moved && now - downAt <= SB_TAP_MS)
+            lastTap = { t: now, x: downX, y: downY }; // نقرة أولى صالحة لبدء عدّ النقر المزدوج
+        }
         id = null; setStick(side, 0, 0);
         ring.classList.add("free"); knob.classList.add("free");
         rest(); // تعود لمكانها (أو تختفي إن كانت عائمة)
@@ -496,7 +528,14 @@ const BUILD = {
       let shape = null;
       if (p.arc) shape = svgEl("path", { d: arcPath(...p.arc) }, cls);
       else if (p.poly) shape = svgEl("polygon", { points: p.poly }, cls);
-      if (shape) svg.appendChild(shape);
+      if (shape) {
+        // سُمك الحد الفاصل بين أجزاء poly (بوحدات الإطار 0..100، الافتراضي 1.4)
+        if (p.poly && p.stroke != null) {
+          const sw = Number(p.stroke);
+          if (Number.isFinite(sw)) shape.style.strokeWidth = String(Math.max(0, sw));
+        }
+        svg.appendChild(shape);
+      }
       // الاتجاه والمدى: angle (الاتجاه من المركز) و spread (التسامح الزاوي)؛ وإن حُذف angle اشتُق من الشكل
       const spts = hasShape ? shapePts(p) : null;
       // المدى الزاوي: sweep صريح، أو زاويتا القوس، أو أصغر قطاع يضم رؤوس المضلّع.

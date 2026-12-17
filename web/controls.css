@@ -82,6 +82,8 @@ html, body {
 .fring { border: 2px solid var(--ring); opacity: .55; }
 .fknob { background: var(--ring); opacity: .9; }
 .fring.free, .fknob.free { transition: left .09s ease-out, top .09s ease-out; }
+.fring.sb-on { border-color: var(--ring); opacity: .95; box-shadow: 0 0 calc(var(--u) * 1.2) var(--ring); }
+.fknob.sb-on { opacity: 1; box-shadow: 0 0 calc(var(--u) * 1.2) var(--ring); }
 
 .cl svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .part { fill: var(--btn); } .part.on { fill: var(--btn-on); }

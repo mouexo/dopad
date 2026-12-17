@@ -1,0 +1,33 @@
+{
+  "name": "مروحة",
+  "elements": [
+    { "type": "button",  "key": "LB", "label": "LB", "anchor": "tl", "x": 3, "y": 2, "w": 46, "h": 12 },
+    { "type": "button",  "key": "RB", "label": "RB", "anchor": "tr", "x": 3, "y": 2, "w": 46, "h": 12 },
+    { "type": "trigger", "key": "LT", "anchor": "tl", "x": 3, "y": 15, "w": 46, "h": 12, "dir": "left" },
+    { "type": "trigger", "key": "RT", "anchor": "tr", "x": 3, "y": 15, "w": 46, "h": 12, "dir": "right" },
+
+    { "type": "pad", "anchor": "bl", "x": -12, "y": -12, "size": 80, "grow": 8,
+      "parts": [
+        { "key": "UP",    "angle": -3,   "spread": 19, "arc": [24, 38, -22, 16],   "label": "▲", "fs": 11 },
+        { "key": "RIGHT", "angle": 37,   "spread": 19, "arc": [24, 38, 18, 56],    "label": "▶", "fs": 11 },
+        { "key": "DOWN",  "angle": 77,   "spread": 19, "arc": [24, 38, 58, 96],    "label": "▼", "fs": 11 },
+        { "key": "LEFT",  "angle": 117,  "spread": 19, "arc": [24, 38, 98, 136],   "label": "◀", "fs": 11 },
+        { "key": "BACK",  "angle": 20,   "spread": 19, "arc": [40, 49, 1, 39],   "icon": "view", "size": 10 }
+      ] },
+    { "type": "stick", "side": "left", "anchor": "bl", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 32, "knob": 12, "sb": true },
+
+    { "type": "pad", "anchor": "br", "x": -12, "y": -12, "size": 80, "grow": 8,
+      "parts": [
+        { "key": "B",     "angle": 3,    "spread": 19, "arc": [24, 38, -16, 22],   "color": "b", "label": "B", "fs": 11 },
+        { "key": "Y",     "angle": -37,  "spread": 19, "arc": [24, 38, -56, -18],  "color": "y", "label": "Y", "fs": 11 },
+        { "key": "X",     "angle": -77,  "spread": 19, "arc": [24, 38, -96, -58],  "color": "x", "label": "X", "fs": 11 },
+        { "key": "A",     "angle": -117, "spread": 19, "arc": [24, 38, -136, -98], "color": "a", "label": "A", "fs": 11 },
+        { "key": "START", "angle": -20,  "spread": 19, "arc": [40, 49, -39, -1], "icon": "menu", "size": 10 }
+      ] },
+    { "type": "stick", "side": "right", "anchor": "br", "x": -12, "y": -12, "size": 80, "reach": 0.4, "ring": 32, "knob": 12, "sb": true },
+
+
+    { "type": "button", "key": "HOME", "icon": "home", "shape": "round", "w": 12, "anchor": "bc", "x": 7, "y": 2, "z": 5 },
+    { "type": "button", "action": "menu", "icon": "gear", "shape": "round", "w": 12, "anchor": "bc", "x": -7, "y": 2 }
+  ]
+}

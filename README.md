@@ -207,7 +207,7 @@ All settings are environment variables:
 |---|---|---|
 | `DOPAD_PORT` | Listening port | `8080` |
 | `DOPAD_ADDR` | Address shown to the phone (normal mode only) | auto-detected |
-| `DOPAD_PLAYERS` | Number of player slots (1–16) | `6` |
+| `DOPAD_PLAYERS` | Number of player slots (1–16) | `8` |
 | `DOPAD_WEB` | Web UI folder | next to the executable |
 | `DOPAD_LAYOUTS` | Layouts folder | `layouts/` next to the web folder |
 | `DOPAD_IFACE` | Wireless interface for hotspot mode | first wireless interface |
@@ -365,6 +365,9 @@ The touch region is either:
 | `knob` | knob diameter | 0.43 × `ring` |
 | `travel` | maximum knob displacement from the touch point | half of `ring` |
 | `rest` | draw the ring while idle | `true` with a box, `false` with `area` |
+| `sb` | `true` to enable the stick button: double-tapping the stick presses `LS`/`RS`, and double-tapping while dragging keeps the button held during the movement | `false` |
+
+With `sb` enabled: a normal drag moves the stick as usual, a double tap presses the stick button (`LS` on the left stick, `RS` on the right) and holds it until the finger is lifted, and a double tap followed by a drag keeps the button held for the whole movement.
 
 #### `pad` — unified frame
 
@@ -392,6 +395,7 @@ Part properties:
 | `angle` | direction in degrees: **0 up, 90 right, 180 down, 270 left** (derived from the shape if omitted) |
 | `arc` | `[r1, r2, a0, a1]` — inner radius, outer radius, start angle, end angle (absolute; negatives such as `-40` allowed) |
 | `poly` | `"x,y x,y …"` — a free-form polygon instead of `arc` |
+| `stroke` | thickness of the separator line between `poly` parts, in frame units (0–100). Default `1.4`; `0` removes it |
 | `sweep` | `[a0, a1]` — angular range for polygons (computed automatically if omitted) |
 | `color`, `label`, `icon` | as for buttons |
 | `at` | `[x, y]` label position inside the frame (default: the shape's center) |
